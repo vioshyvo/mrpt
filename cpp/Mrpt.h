@@ -873,19 +873,54 @@ class Mrpt {
       throw std::out_of_range("k must be positive and no greater than the sample size of data X.");
     }
 
-    Eigen::VectorXf distances(n_samples);
-
-    for (int i = 0; i < n_samples; ++i) distances(i) = (X.col(i) - q).squaredNorm();
-
     if (k == 1) {
-      Eigen::MatrixXf::Index index;
-      distances.minCoeff(&index);
-      out[0] = index;
+      int best_idx = 0;
+      float best_dist = (X.col(0) - q).squaredNorm();
+      for (int i = 1; i < n_samples; ++i) {
+        const float dist = (X.col(i) - q).squaredNorm();
+        if (dist < best_dist) {
+          best_dist = dist;
+          best_idx = i;
+        }
+      }
+      out[0] = best_idx;
 
-      if (out_distances) out_distances[0] = std::sqrt(distances(index));
+      if (out_distances) out_distances[0] = std::sqrt(best_dist);
 
       return;
     }
+
+    if (k <= n_samples / 8) {
+      std::vector<std::pair<float, int>> heap;
+      heap.reserve(k);
+      for (int i = 0; i < k; ++i) {
+        heap.emplace_back((X.col(i) - q).squaredNorm(), i);
+      }
+      std::make_heap(heap.begin(), heap.end());
+      float threshold = heap.front().first;
+      for (int i = k; i < n_samples; ++i) {
+        const float dist = (X.col(i) - q).squaredNorm();
+        if (dist < threshold) {
+          std::pop_heap(heap.begin(), heap.end());
+          heap.back() = {dist, i};
+          std::push_heap(heap.begin(), heap.end());
+          threshold = heap.front().first;
+        }
+      }
+      std::sort_heap(heap.begin(), heap.end());
+
+      for (int i = 0; i < k; ++i) out[i] = heap[i].second;
+
+      if (out_distances) {
+        for (int i = 0; i < k; ++i) out_distances[i] = std::sqrt(heap[i].first);
+      }
+
+      return;
+    }
+
+    Eigen::VectorXf distances(n_samples);
+
+    for (int i = 0; i < n_samples; ++i) distances(i) = (X.col(i) - q).squaredNorm();
 
     Eigen::VectorXi idx(n_samples);
     std::iota(idx.data(), idx.data() + n_samples, 0);
@@ -1285,19 +1320,57 @@ class Mrpt {
       return;
     }
 
-    Eigen::VectorXf distances(n_elected);
-
-    for (int i = 0; i < n_elected; ++i) distances(i) = (X.col(indices(i)) - q).squaredNorm();
-
     if (k == 1) {
-      Eigen::MatrixXf::Index index;
-      distances.minCoeff(&index);
-      out[0] = n_elected ? indices(index) : -1;
+      int best_idx = indices(0);
+      float best_dist = (X.col(best_idx) - q).squaredNorm();
+      for (int i = 1; i < n_elected; ++i) {
+        const int cand = indices(i);
+        const float dist = (X.col(cand) - q).squaredNorm();
+        if (dist < best_dist) {
+          best_dist = dist;
+          best_idx = cand;
+        }
+      }
+      out[0] = best_idx;
 
-      if (out_distances) out_distances[0] = n_elected ? std::sqrt(distances(index)) : -1;
+      if (out_distances) out_distances[0] = std::sqrt(best_dist);
 
       return;
     }
+
+    if (n_elected > k && k <= n_elected / 8) {
+      std::vector<std::pair<float, int>> heap;
+      heap.reserve(k);
+      for (int i = 0; i < k; ++i) {
+        const int cand = indices(i);
+        heap.emplace_back((X.col(cand) - q).squaredNorm(), cand);
+      }
+      std::make_heap(heap.begin(), heap.end());
+      float threshold = heap.front().first;
+      for (int i = k; i < n_elected; ++i) {
+        const int cand = indices(i);
+        const float dist = (X.col(cand) - q).squaredNorm();
+        if (dist < threshold) {
+          std::pop_heap(heap.begin(), heap.end());
+          heap.back() = {dist, cand};
+          std::push_heap(heap.begin(), heap.end());
+          threshold = heap.front().first;
+        }
+      }
+      std::sort_heap(heap.begin(), heap.end());
+
+      for (int i = 0; i < k; ++i) out[i] = heap[i].second;
+
+      if (out_distances) {
+        for (int i = 0; i < k; ++i) out_distances[i] = std::sqrt(heap[i].first);
+      }
+
+      return;
+    }
+
+    Eigen::VectorXf distances(n_elected);
+
+    for (int i = 0; i < n_elected; ++i) distances(i) = (X.col(indices(i)) - q).squaredNorm();
 
     int n_to_sort = n_elected > k ? k : n_elected;
     Eigen::VectorXi idx(n_elected);
